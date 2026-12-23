@@ -15,7 +15,7 @@ Não sincronize upstream com force push: use uma branch de sincronização e rev
 
 | Workflows | Situação no fork |
 | --- | --- |
-| CI, Documentation, Packaging lint | Runners públicos no fork; mantêm testes e validações herdados. CI inclui push em develop. |
+| CI, Documentation, Packaging lint | Runners públicos no fork; mantêm testes e validações herdados. PRs para develop são verificados; push direto mantém o gatilho original de main. |
 | ast-grep, House rules, Nix, FreeBSD, Windows ARM64 | Disponíveis; dependem dos workflows reutilizáveis públicos de craft-common-actions. |
 | Windows Gate | Reutilizável, chamado pelo CI; não é execução avulsa. |
 | Nightly macOS build, Perf (nightly), Cache prune | Disponíveis; benchmarks dependem da classe de máquina e caches têm retenção própria. |
@@ -36,7 +36,7 @@ A imagem nginxinc/nginx-unprivileged:stable-alpine usa tag móvel; registre o di
 
 ## Pages e releases
 
-Pages exige fonte GitHub Actions nas configurações. Execute Fork web and Docker na main com deploy_pages=true somente após revisar a compilação e autorizar publicação. O job depende do teste Docker e usa o ambiente github-pages.
+Pages exige fonte GitHub Actions nas configurações. O build e o teste Docker estão preparados, mas o job de publicação permanece pendente na issue #3: a política de trust closure herdada proíbe vincular diretamente um ambiente de implantação em workflows deste repositório. A implantação precisa de uma solução revisada compatível com essa política; nenhum teste foi removido ou enfraquecido.
 Até a primeira implantação, não existe URL de aplicação validada.
 
 Fork native build disponibiliza binários como artefatos de Actions, não como release publicada nem instalador assinado.
