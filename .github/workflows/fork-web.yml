@@ -1,0 +1,57 @@
+name: Fork web and Docker
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: fork-web-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    uses: storytold/craft-common-actions/.github/workflows/gate.yml@8c4fa4d6e66ce3f9871fd8d7cc89ca0ce692deb5
+    with:
+      os: '["ubuntu-24.04"]'
+      timeout-minutes: 120
+      craft-fonts-ref: cc9269cd8d8258785dac603fba3122e5d2556795
+      tools: trunk@0.21.14
+      command: |
+        packaging/web/package.sh
+        mkdir -p target/fork-site
+        unzip -q dist/photocraft-web-*.zip -d target/fork-unpack
+        cp -a target/fork-unpack/photocraft-web-*/. target/fork-site/
+        test -s target/fork-site/index.html
+        test -s target/fork-site/app/parts.txt
+      artifact-name: fork-site
+      artifact-path: target/fork-site/
+  docker:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: fork-site-ubuntu-24.04
+          path: ${{ runner.temp }}/web-image/site
+      - name: Build and smoke-test unprivileged container
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp packaging/web/nginx.conf "$RUNNER_TEMP/web-image/nginx.conf"
+          docker build -f packaging/fork/Dockerfile -t photocraft-fork:ci "$RUNNER_TEMP/web-image"
+          trap 'docker logs photocraft-web > "$RUNNER_TEMP/docker.log" 2>&1 || true; docker rm -f photocraft-web >/dev/null 2>&1 || true' EXIT
+          docker run -d --name photocraft-web --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1:8080:8080 photocraft-fork:ci
+          curl --retry 20 --retry-delay 2 --retry-connrefused -fsS http://127.0.0.1:8080/healthz
+          curl -fsS http://127.0.0.1:8080/ -o "$RUNNER_TEMP/index.html"
+          grep -qi photocraft "$RUNNER_TEMP/index.html"
+          curl -fsS http://127.0.0.1:8080/app/parts.txt
+          test "$(docker inspect -f '{{.Config.User}}' photocraft-web)" = 101:101
+          echo "Web package built; container HTTP smoke checks passed." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: fork-docker-logs
+          path: ${{ runner.temp }}/docker.log
+          retention-days: 7

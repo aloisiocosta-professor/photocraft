@@ -1,0 +1,31 @@
+name: Fork pipeline reports
+on:
+  workflow_run:
+    workflows: [CI, Documentation, Docker web image, Fork web and Docker, Fork native build, FreeBSD, Nix, Windows ARM64, Nightly macOS build, Packaging lint, ast-grep, House rules, "Perf (nightly)"]
+    types: [completed]
+permissions:
+  contents: read
+  issues: write
+jobs:
+  report:
+    if: github.repository == 'aloisiocosta-professor/photocraft' && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Metadata only: no checkout, execution or artifact download from the producer.
+      - name: Record failed runs in the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          RUN_NAME: ${{ github.event.workflow_run.name }}
+          RESULT: ${{ github.event.workflow_run.conclusion }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '## %s\n\nResult: %s\nCommit: %s\nLogs: %s\n' "$RUN_NAME" "$RESULT" "$RUN_SHA" "$RUN_URL" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$RESULT" = failure ] || [ "$RESULT" = timed_out ] || [ "$RESULT" = startup_failure ] || [ "$RESULT" = action_required ]; then
+            printf 'Pipeline: %s\nResult: %s\nCommit: %s\nExecution and logs: %s\n\nInvestigate the actual failed job before changing tests.\n' "$RUN_NAME" "$RESULT" "$RUN_SHA" "$RUN_URL" > "$RUNNER_TEMP/report.md"
+            gh issue comment 6 --repo "$REPO" --body-file "$RUNNER_TEMP/report.md"
+          fi
